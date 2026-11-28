@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Yireo\HtmlHints\Test\Unit\Util;
 
 use Magento\Framework\App\Request\Http;
+use Magento\Framework\App\RequestInterface;
 use Magento\Framework\View\LayoutInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -60,18 +61,47 @@ class HintGuardTest extends TestCase
     }
 
     /**
-     * @return array<string, array{int|string, bool}>
+     * @return array<string, array{mixed, bool}>
      */
     public static function htmlValues(): array
     {
         return [
             'non-string' => [42, false],
+            'null' => [null, false],
             'empty string' => ['', false],
             'whitespace' => [" \t\r\n", false],
             'plain text' => ['text', false],
             'HTML comment' => ['<!-- c -->', false],
+            'doctype' => ['<!doctype html><html></html>', false],
+            'closing tag' => ['</div>', false],
+            'space after bracket' => ['< div>', false],
+            'digit after bracket' => ['<1>', false],
+            'end block hint' => ['<!-- END BLOCK x -->', false],
             'HTML element' => ['<div>x</div>', true],
+            'paragraph' => ['<p>x</p>', true],
+            'link' => ['<a href="#">x</a>', true],
+            'heading' => ['<h1>x</h1>', true],
+            'uppercase element' => ['<DIV>x</DIV>', true],
+            'custom element' => ['<x-foo></x-foo>', true],
+            'leading whitespace' => ["\n\t <div>x</div>", true],
+            'leading null byte' => ["\x00<div>x</div>", true],
+            'block hint' => ['<!-- BLOCK CLASS: X / BLOCK NAME: x --><div>x</div><!-- END BLOCK x -->', true],
+            'container hint' => ['<!-- CONTAINER NAME: x --><div>x</div><!-- END CONTAINER NAME: x -->', true],
+            'indented block hint' => ["\n  <!-- BLOCK CLASS: X / BLOCK NAME: x --><div>x</div>", true],
         ];
+    }
+
+    public function testTreatsNonHttpRequestsAsNonAjax(): void
+    {
+        $layout = $this->createMock(LayoutInterface::class);
+        $state = new RenderState();
+        $state->startRendering();
+        $config = $this->createMock(Config::class);
+        $config->method('isEnabled')->willReturn(true);
+        $guard = new HintGuard($config, $this->createMock(RequestInterface::class), $layout, $state);
+
+        $this->assertTrue($guard->isEnabled());
+        $this->assertTrue($guard->allows($layout, '<div>x</div>'));
     }
 
     public function testDeniesHintsOutsideAResultRender(): void

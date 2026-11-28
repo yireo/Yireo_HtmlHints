@@ -51,6 +51,10 @@ class HintGuard
             return false;
         }
 
-        return (bool)preg_match('/^<([a-z]{2,})/', $html);
+        if (str_starts_with($html, '<!-- BLOCK CLASS: ') || str_starts_with($html, '<!-- CONTAINER NAME: ')) {
+            return true;
+        }
+
+        return (bool)preg_match('/^<[a-z]/i', $html);
     }
 }
