@@ -25,7 +25,22 @@ class CommentSanitizerTest extends TestCase
             'class name' => ['Magento\Framework\View\Element\Template'],
             'file path' => ['/var/www/app/design/frontend/Vendor/theme/Magento_Theme/templates/html/title.phtml'],
             'template identifier' => ['Magento_Theme::html/title.phtml'],
+            'hyphenated name' => ['my-block.name_1'],
+            'windows path' => ['C:\www\templates\title.phtml'],
         ];
+    }
+
+    public function testStripsCharactersOutsideTheAllowedSet(): void
+    {
+        $this->assertSame('Blhxyz', (new CommentSanitizer())->sanitize('Bläh@x+y~z'));
+    }
+
+    public function testTrailingHyphenCannotTerminateTheHintComment(): void
+    {
+        $comment = '<!-- ' . (new CommentSanitizer())->sanitize('x-') . ' -->';
+
+        $this->assertSame('<!-- x- -->', $comment);
+        $this->assertSame(1, substr_count($comment, '-->'));
     }
 
     #[DataProvider('unsafeValues')]
@@ -52,6 +67,7 @@ class CommentSanitizerTest extends TestCase
             'two hyphens' => ['--'],
             'three hyphens' => ['---'],
             'four hyphens' => ['----'],
+            'five hyphens' => ['-----'],
         ];
     }
 }

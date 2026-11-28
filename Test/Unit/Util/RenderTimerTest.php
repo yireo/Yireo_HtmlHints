@@ -30,4 +30,24 @@ class RenderTimerTest extends TestCase
         $this->assertGreaterThanOrEqual(0.0, $secondElapsed);
         $this->assertNotNull($timer->getElapsedMicroseconds($firstBlock));
     }
+
+    public function testElapsedTimeGrowsUntilTheTimerIsRestarted(): void
+    {
+        $timer = new RenderTimer();
+        $block = new stdClass();
+
+        $timer->start($block);
+        $first = $timer->getElapsedMicroseconds($block);
+        usleep(2000);
+        $second = $timer->getElapsedMicroseconds($block);
+        $this->assertIsFloat($first);
+        $this->assertIsFloat($second);
+        $this->assertGreaterThanOrEqual(2000.0, $second);
+        $this->assertGreaterThan($first, $second);
+
+        $timer->start($block);
+        $restarted = $timer->getElapsedMicroseconds($block);
+        $this->assertIsFloat($restarted);
+        $this->assertLessThan($second, $restarted);
+    }
 }

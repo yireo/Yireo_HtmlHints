@@ -8,8 +8,10 @@ use Magento\Framework\DataObject;
 use Magento\Framework\Event;
 use Magento\Framework\Event\Observer;
 use Magento\Framework\View\Element\Template;
+use Magento\Framework\View\Element\Text;
 use Magento\Framework\View\LayoutInterface;
 use PHPUnit\Framework\TestCase;
+use stdClass;
 use Yireo\HtmlHints\Observer\AddHtmlHintsObserver;
 use Yireo\HtmlHints\Util\CommentSanitizer;
 use Yireo\HtmlHints\Util\HintGuard;
@@ -95,6 +97,64 @@ class AddHtmlHintsObserverTest extends TestCase
         $this->assertStringContainsString(' / MICROSECONDS: 0 / TIME: unknown -->' . self::HTML, $html);
         $this->assertStringContainsString('BLOCK NAME: x', $html);
         $this->assertStringContainsString('<!-- END BLOCK x', $html);
+    }
+
+    public function testIgnoresEventsWithoutAbstractBlock(): void
+    {
+        $transport = new DataObject(['html' => self::HTML]);
+        $guard = $this->createMock(HintGuard::class);
+        $guard->expects($this->never())->method('isEnabled');
+        $observer = new AddHtmlHintsObserver($guard, new RenderTimer(), new CommentSanitizer());
+
+        $observer->execute(new Observer(['event' => new Event(['block' => new stdClass(), 'transport' => $transport])]));
+
+        $this->assertSame(self::HTML, $transport->getData('html'));
+    }
+
+    public function testIgnoresEventsWithoutTransport(): void
+    {
+        $guard = $this->createMock(HintGuard::class);
+        $guard->expects($this->never())->method('isEnabled');
+        $observer = new AddHtmlHintsObserver($guard, new RenderTimer(), new CommentSanitizer());
+
+        $observer->execute(new Observer(['event' => new Event(['block' => $this->createMock(Template::class)])]));
+    }
+
+    public function testLeavesTemplateDetailsEmptyForNonTemplateBlocks(): void
+    {
+        $layout = $this->createMock(LayoutInterface::class);
+        $block = $this->createMock(Text::class);
+        $block->method('getLayout')->willReturn($layout);
+        $block->method('getNameInLayout')->willReturn('text.block');
+        $transport = new DataObject(['html' => self::HTML]);
+        $observer = new AddHtmlHintsObserver(
+            $this->createGuard($layout, true),
+            new RenderTimer(),
+            new CommentSanitizer()
+        );
+
+        $observer->execute(new Observer(['event' => new Event(['block' => $block, 'transport' => $transport])]));
+
+        $this->assertSame(
+            '<!-- BLOCK CLASS: ' . get_class($block) . ' / BLOCK NAME: text.block'
+            . ' / TEMPLATE NAME:  / TEMPLATE FILE:  / MICROSECONDS: 0 / TIME: unknown -->'
+            . self::HTML . '<!-- END BLOCK text.block -->',
+            $transport->getData('html')
+        );
+    }
+
+    public function testRoundsTimingValues(): void
+    {
+        $layout = $this->createMock(LayoutInterface::class);
+        $block = $this->createTemplate($layout, 'page.title');
+        $transport = new DataObject(['html' => self::HTML]);
+        $timer = $this->createMock(RenderTimer::class);
+        $timer->method('getElapsedMicroseconds')->willReturn(1499.6);
+        $observer = new AddHtmlHintsObserver($this->createGuard($layout, true), $timer, new CommentSanitizer());
+
+        $observer->execute($this->createEventObserver($block, $transport));
+
+        $this->assertStringContainsString(' / MICROSECONDS: 1500 / TIME: 1.5ms -->', (string)$transport->getData('html'));
     }
 
     private function createTemplate(LayoutInterface $layout, string $name): Template

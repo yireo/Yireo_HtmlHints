@@ -50,6 +50,24 @@ class AddAdditionalDataObserverTest extends TestCase
         $observer->execute(new Observer(['event' => new Event(['block' => $block])]));
     }
 
+    #[DataProvider('nonObjectBlocks')]
+    public function testIgnoresEventsWithoutBlockObject(mixed $block): void
+    {
+        $timer = $this->createMock(RenderTimer::class);
+        $timer->expects($this->never())->method('start');
+        $observer = new AddAdditionalDataObserver($this->createGuard(true), $timer);
+
+        $observer->execute(new Observer(['event' => new Event(['block' => $block])]));
+    }
+
+    /**
+     * @return array<string, array{mixed}>
+     */
+    public static function nonObjectBlocks(): array
+    {
+        return ['missing' => [null], 'string' => ['block'], 'array' => [[]]];
+    }
+
     /**
      * @return array<string, array{bool}>
      */
