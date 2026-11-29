@@ -4,20 +4,23 @@ declare(strict_types=1);
 
 namespace Yireo\HtmlHints\Test\Integration;
 
+use Magento\Framework\App\RequestInterface;
 use Magento\Framework\App\Response\Http as HttpResponse;
+use Magento\Framework\App\ResponseInterface;
 use Magento\Framework\App\State;
 use Magento\TestFramework\Fixture\AppArea;
 use Magento\TestFramework\Fixture\AppIsolation;
 use Magento\TestFramework\Fixture\Cache;
 use Magento\TestFramework\Fixture\Config as ConfigFixture;
+use Magento\TestFramework\Helper\Bootstrap;
 use Magento\TestFramework\Request;
-use Magento\TestFramework\TestCase\AbstractController;
+use PHPUnit\Framework\TestCase;
 use Yireo\HtmlHints\Config\Config;
 
 #[AppArea('frontend')]
 #[AppIsolation(true)]
 #[Cache('full_page', false)]
-class PageRequestTest extends AbstractController
+class PageRequestTest extends TestCase
 {
     use DeveloperModeTrait;
 
@@ -57,7 +60,6 @@ class PageRequestTest extends AbstractController
     {
         $this->useApplicationMode(State::MODE_DEVELOPER);
         $request = $this->getRequest();
-        self::assertInstanceOf(Request::class, $request);
         $request->getHeaders()->addHeaderLine('X-Requested-With', 'XMLHttpRequest');
 
         $this->assertBodyHasNoHints($this->dispatchHomepage());
@@ -79,6 +81,14 @@ class PageRequestTest extends AbstractController
         $this->assertBodyHasNoHints($this->dispatchHomepage());
     }
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $objectManager = $this->getTestObjectManager();
+        $objectManager->removeSharedInstance(ResponseInterface::class);
+        $objectManager->removeSharedInstance(RequestInterface::class);
+    }
+
     protected function tearDown(): void
     {
         $this->removeSharedHintServices();
@@ -87,12 +97,24 @@ class PageRequestTest extends AbstractController
 
     private function dispatchHomepage(): string
     {
-        $this->dispatch('/');
-        $response = $this->getResponse();
+        $request = $this->getRequest();
+        $request->setDispatched(false);
+        $request->setRequestUri('/');
+        Bootstrap::getInstance()->runApp();
+
+        $response = $this->getTestObjectManager()->get(ResponseInterface::class);
         self::assertInstanceOf(HttpResponse::class, $response);
         self::assertSame(200, $response->getHttpResponseCode());
 
         return (string)$response->getBody();
+    }
+
+    private function getRequest(): Request
+    {
+        $request = $this->getTestObjectManager()->get(RequestInterface::class);
+        self::assertInstanceOf(Request::class, $request);
+
+        return $request;
     }
 
     private function assertBodyHasNoHints(string $body): void
