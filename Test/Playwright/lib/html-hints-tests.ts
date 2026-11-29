@@ -4,6 +4,7 @@ import {
     configureHtmlHints,
     countHints,
     fetchHtml,
+    getApplicationMode,
     findBlockHint,
     freshUrl,
     getHintComments,
@@ -11,6 +12,7 @@ import {
     HYVA_THEME,
     PRODUCT,
     PRODUCT_URL,
+    requireDeveloperMode,
 } from './html-hints';
 
 /**
@@ -24,6 +26,7 @@ export function defineHtmlHintsTests(theme: string) {
     });
 
     test('adds balanced block and container hints to the homepage', async function ({page}) {
+        await requireDeveloperMode(page);
         await configureHtmlHints(page, theme, true);
         const {html} = await fetchHtml(page, freshUrl('/'));
 
@@ -52,6 +55,7 @@ export function defineHtmlHintsTests(theme: string) {
     });
 
     test('only adds hints as real HTML comments', async function ({page}) {
+        await requireDeveloperMode(page);
         await configureHtmlHints(page, theme, true);
         await gotoPage(page, '/');
 
@@ -63,6 +67,7 @@ export function defineHtmlHintsTests(theme: string) {
     });
 
     test('adds the logo block hint with the template of the theme', async function ({page}) {
+        await requireDeveloperMode(page);
         await configureHtmlHints(page, theme, true);
         await gotoPage(page, '/');
 
@@ -80,6 +85,7 @@ export function defineHtmlHintsTests(theme: string) {
     });
 
     test('adds the page title hint directly before the product title', async function ({page}) {
+        await requireDeveloperMode(page);
         await configureHtmlHints(page, theme, true);
         await gotoPage(page, PRODUCT_URL);
 
@@ -90,6 +96,7 @@ export function defineHtmlHintsTests(theme: string) {
     });
 
     test('adds hints to containers that only wrap hinted children', async function ({page}) {
+        await requireDeveloperMode(page);
         await configureHtmlHints(page, theme, true);
         await gotoPage(page, PRODUCT_URL);
 
@@ -113,6 +120,7 @@ export function defineHtmlHintsTests(theme: string) {
     });
 
     test('bypasses the full page cache while hints are enabled', async function ({page}) {
+        await requireDeveloperMode(page);
         await configureHtmlHints(page, theme, true);
         const url = freshUrl('/');
         await fetchHtml(page, url);
@@ -123,6 +131,7 @@ export function defineHtmlHintsTests(theme: string) {
     });
 
     test('adds no hints while disabled, even when the page was hinted before', async function ({page}) {
+        await requireDeveloperMode(page);
         await configureHtmlHints(page, theme, true);
         const url = freshUrl('/');
         expect(countHints((await fetchHtml(page, url)).html)).toBeGreaterThan(0);
@@ -135,6 +144,18 @@ export function defineHtmlHintsTests(theme: string) {
         const cacheDebug = response.headers()['x-magento-cache-debug'];
         if (cacheDebug !== undefined) {
             expect(cacheDebug, 'Full page cache is used again').toBe('HIT');
+        }
+    });
+
+    test('adds no hints outside developer mode', async function ({page}) {
+        const mode = await getApplicationMode(page);
+        test.skip(mode === 'developer', 'Only applies outside developer mode');
+        await configureHtmlHints(page, theme, true);
+
+        for (const path of ['/', PRODUCT_URL]) {
+            const {html} = await fetchHtml(page, freshUrl(path));
+            expect(html).toContain('</html>');
+            expect(countHints(html), `Hints on ${path} in ${mode} mode`).toBe(0);
         }
     });
 

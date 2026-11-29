@@ -51,6 +51,24 @@ export async function configureHtmlHints(page: Page, theme: string, enabled: boo
 }
 
 /**
+ * Return the application mode, exposed by the fixture module Yireo_HtmlHintsTestFixture
+ */
+export async function getApplicationMode(page: Page): Promise<string> {
+    const response = await page.request.get('/html_hints_test/index/mode');
+    expect(response.ok(), 'Fixture module Yireo_HtmlHintsTestFixture is installed').toBeTruthy();
+
+    return (await response.json()).mode;
+}
+
+/**
+ * Skip the current test unless Magento runs in developer mode, because hints are only added in developer mode
+ */
+export async function requireDeveloperMode(page: Page) {
+    const mode = await getApplicationMode(page);
+    baseTest.skip(mode !== 'developer', `Hints are only added in developer mode, not in ${mode} mode`);
+}
+
+/**
  * Return a URL that is not served from the full page cache of earlier tests
  */
 export function freshUrl(path: string): string {

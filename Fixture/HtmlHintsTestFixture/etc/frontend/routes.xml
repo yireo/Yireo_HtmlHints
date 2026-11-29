@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:framework:App/etc/routes.xsd">
+    <router id="standard">
+        <route id="html_hints_test" frontName="html_hints_test">
+            <module name="Yireo_HtmlHintsTestFixture"/>
+        </route>
+    </router>
+</config>
