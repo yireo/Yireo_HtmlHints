@@ -8,7 +8,9 @@ use Magento\Framework\App\Cache\StateInterface as CacheStateInterface;
 use Magento\Framework\App\RequestInterface;
 use Magento\Framework\App\Response\Http as HttpResponse;
 use Magento\Framework\App\State;
+use Magento\Framework\App\Cache\Type\Block as BlockCacheType;
 use Magento\Framework\View\Element\Text;
+use Magento\Framework\View\Element\Text\ListText;
 use Magento\Framework\View\Layout\Element;
 use Magento\Framework\View\LayoutFactory;
 use Magento\Framework\View\LayoutInterface;
@@ -19,23 +21,18 @@ use Magento\TestFramework\Fixture\AppArea;
 use Magento\TestFramework\Fixture\AppIsolation;
 use Magento\TestFramework\Fixture\Config as ConfigFixture;
 use Magento\TestFramework\Helper\Bootstrap;
-use Magento\TestFramework\ObjectManager;
 use Magento\TestFramework\Request;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Yireo\HtmlHints\Config\Config;
-use Yireo\HtmlHints\Observer\AddAdditionalDataObserver;
-use Yireo\HtmlHints\Observer\AddHtmlHintsObserver;
-use Yireo\HtmlHints\Plugin\AddContainerHintsPlugin;
-use Yireo\HtmlHints\Plugin\DisableFullPageCachePlugin;
-use Yireo\HtmlHints\Plugin\EnableHintsDuringRenderPlugin;
-use Yireo\HtmlHints\Plugin\SuspendHintsDuringEmailPlugin;
-use Yireo\HtmlHints\Util\HintGuard;
 use Yireo\HtmlHints\Util\RenderState;
 
 #[AppArea('frontend')]
 #[AppIsolation(true)]
 class RenderingTest extends TestCase
 {
+    use DeveloperModeTrait;
+
     #[ConfigFixture(Config::XML_PATH_ENABLED, '0', 'store', 'default')]
     public function testDisabledFlagLeavesBlockAndContainerUnchanged(): void
     {
@@ -151,6 +148,89 @@ class RenderingTest extends TestCase
         self::assertTrue($this->getPageCacheConfig()->isEnabled());
     }
 
+    #[ConfigFixture(Config::XML_PATH_ENABLED, '1', 'store', 'default')]
+    #[DataProvider('tagsWithoutHints')]
+    public function testBlocksStartingWithAnyTagGetHints(string $text): void
+    {
+        $layout = $this->getLayoutInMode(State::MODE_DEVELOPER);
+        $block = $this->createTextBlock($layout);
+        $block->setText($text);
+
+        $html = $this->whileRendering(fn (): string => $block->toHtml());
+
+        self::assertStringStartsWith('<!-- BLOCK CLASS:', $html);
+        self::assertStringEndsWith($text . '<!-- END BLOCK test.block -->', $html);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function tagsWithoutHints(): array
+    {
+        return [
+            'paragraph' => ['<p>hello</p>'],
+            'heading' => ['<h1>hello</h1>'],
+            'uppercase link' => ['<A href="#">hello</A>'],
+            'custom element' => ['<x-hello>hello</x-hello>'],
+        ];
+    }
+
+    #[ConfigFixture(Config::XML_PATH_ENABLED, '1', 'store', 'default')]
+    public function testContainerWithoutHtmlTagWrapsHintedChild(): void
+    {
+        $layout = $this->getLayoutInMode(State::MODE_DEVELOPER);
+        $layout->addContainer('test.bare', 'Test');
+        $block = $layout->addBlock(Text::class, 'test.bare.child', 'test.bare');
+        self::assertInstanceOf(Text::class, $block);
+        $block->setText('<div>x</div>');
+
+        $html = $this->whileRendering(fn (): string => $layout->renderElement('test.bare'));
+
+        self::assertStringStartsWith('<!-- CONTAINER NAME: test.bare --><!-- BLOCK CLASS:', $html);
+        self::assertStringEndsWith(
+            '<div>x</div><!-- END BLOCK test.bare.child --><!-- END CONTAINER NAME: test.bare -->',
+            $html
+        );
+    }
+
+    #[ConfigFixture(Config::XML_PATH_ENABLED, '1', 'store', 'default')]
+    public function testBlockStartingWithChildOutputGetsItsOwnHint(): void
+    {
+        $layout = $this->getLayoutInMode(State::MODE_DEVELOPER);
+        $parent = $layout->addBlock(ListText::class, 'test.list');
+        self::assertInstanceOf(ListText::class, $parent);
+        $child = $layout->addBlock(Text::class, 'test.list.child', 'test.list');
+        self::assertInstanceOf(Text::class, $child);
+        $child->setText('<div>x</div>');
+
+        $html = $this->whileRendering(fn (): string => $parent->toHtml());
+
+        self::assertMatchesRegularExpression(
+            '#^<!-- BLOCK CLASS: [^>]+ / BLOCK NAME: test.list / [^>]+ -->'
+            . '<!-- BLOCK CLASS: [^>]+ / BLOCK NAME: test.list.child / [^>]+ -->'
+            . '<div>x</div><!-- END BLOCK test.list.child --><!-- END BLOCK test.list -->$#',
+            $html
+        );
+    }
+
+    #[ConfigFixture(Config::XML_PATH_ENABLED, '0', 'store', 'default')]
+    public function testBlockHtmlCacheIsUsedWhileHintsAreDisabled(): void
+    {
+        $layout = $this->getLayoutInMode(State::MODE_DEVELOPER);
+
+        self::assertSame(['<div>first</div>', '<div>first</div>'], $this->renderCachedBlockTwice($layout));
+    }
+
+    #[ConfigFixture(Config::XML_PATH_ENABLED, '1', 'store', 'default')]
+    public function testBlockHtmlCacheIsBypassedWhileHintsAreEnabled(): void
+    {
+        $layout = $this->getLayoutInMode(State::MODE_DEVELOPER);
+        [$first, $second] = $this->renderCachedBlockTwice($layout);
+
+        self::assertStringContainsString('<div>first</div><!-- END BLOCK test.cached.first -->', $first);
+        self::assertStringContainsString('<div>second</div><!-- END BLOCK test.cached.second -->', $second);
+    }
+
     protected function tearDown(): void
     {
         $this->removeSharedHintServices();
@@ -159,43 +239,9 @@ class RenderingTest extends TestCase
 
     private function getLayoutInMode(string $mode): LayoutInterface
     {
-        $this->removeSharedHintServices();
-        $objectManager = $this->getTestObjectManager();
-        $state = $this->createMock(State::class);
-        $state->method('getMode')->willReturn($mode);
-        $config = $objectManager->create(Config::class, ['appState' => $state]);
-        $objectManager->addSharedInstance($config, Config::class);
+        $this->useApplicationMode($mode);
 
-        return $objectManager->get(LayoutInterface::class);
-    }
-
-    private function removeSharedHintServices(): void
-    {
-        $objectManager = $this->getTestObjectManager();
-        foreach ([
-            AddAdditionalDataObserver::class,
-            AddHtmlHintsObserver::class,
-            AddContainerHintsPlugin::class,
-            DisableFullPageCachePlugin::class,
-            EnableHintsDuringRenderPlugin::class,
-            SuspendHintsDuringEmailPlugin::class,
-            PageCacheConfig::class,
-            HintGuard::class,
-            RenderState::class,
-            Config::class,
-        ] as $class) {
-            $objectManager->removeSharedInstance($class);
-        }
-    }
-
-    private function getTestObjectManager(): ObjectManager
-    {
-        $objectManager = Bootstrap::getObjectManager();
-        if (!$objectManager instanceof ObjectManager) {
-            self::fail('Expected the Magento integration test object manager.');
-        }
-
-        return $objectManager;
+        return $this->getTestObjectManager()->get(LayoutInterface::class);
     }
 
     private function getPageCacheConfig(): PageCacheConfig
@@ -230,6 +276,27 @@ class RenderingTest extends TestCase
         } finally {
             $state->stopRendering();
         }
+    }
+
+    /**
+     * @return array{string, string}
+     */
+    private function renderCachedBlockTwice(LayoutInterface $layout): array
+    {
+        $cacheState = $this->getTestObjectManager()->get(CacheStateInterface::class);
+        $cacheState->setEnabled(BlockCacheType::TYPE_IDENTIFIER, true);
+        $cacheKey = 'yireo_html_hints_test_' . uniqid();
+        $output = [];
+        foreach (['first', 'second'] as $text) {
+            $block = $layout->createBlock(Text::class, 'test.cached.' . $text);
+            self::assertInstanceOf(Text::class, $block);
+            $block->setData('cache_lifetime', 3600);
+            $block->setData('cache_key', $cacheKey);
+            $block->setText('<div>' . $text . '</div>');
+            $output[] = $this->whileRendering(fn (): string => $block->toHtml());
+        }
+
+        return [$output[0], $output[1]];
     }
 
     private function createTextBlock(LayoutInterface $layout): Text

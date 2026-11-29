@@ -7,6 +7,7 @@ namespace Yireo\HtmlHints\Test\Integration;
 use Magento\Config\Model\Config\Structure;
 use Magento\Config\Model\Config\Structure\Element\Field;
 use Magento\Framework\App\Config\Initial;
+use Magento\Framework\Event\ConfigInterface as EventConfigInterface;
 use Magento\Framework\Interception\DefinitionInterface;
 use Magento\Framework\Interception\PluginListInterface;
 use Magento\Framework\Mail\TemplateInterface;
@@ -30,6 +31,18 @@ use Yireo\HtmlHints\Plugin\SuspendHintsDuringEmailPlugin;
 #[AppIsolation(true)]
 class ConfigurationTest extends TestCase
 {
+    private const PLUGINS = [
+        'Yireo_HtmlHints::addContainerHints' => [Layout::class, 'renderNonCachedElement'],
+        'Yireo_HtmlHints::enableHintsDuringRender' => [LayoutResult::class, 'renderResult'],
+        'Yireo_HtmlHints::suspendHintsDuringEmail' => [TemplateInterface::class, 'processTemplate'],
+        'Yireo_HtmlHints::disableFullPageCache' => [PageCacheConfig::class, 'isEnabled'],
+    ];
+
+    private const OBSERVERS = [
+        'view_block_abstract_to_html_before' => 'Yireo_HtmlHints::addAdditionalDataObserver',
+        'view_block_abstract_to_html_after' => 'Yireo_HtmlHints::addHtmlHintsObserver',
+    ];
+
     #[AppArea('frontend')]
     public function testFrontendLayoutUsesCoreClassAndRegistersHintPlugin(): void
     {
@@ -76,6 +89,29 @@ class ConfigurationTest extends TestCase
             DefinitionInterface::LISTENER_AFTER,
             DisableFullPageCachePlugin::class
         );
+
+        foreach (self::OBSERVERS as $event => $observer) {
+            self::assertArrayHasKey($observer, $this->getObservers($event), $event);
+        }
+    }
+
+    #[AppArea('adminhtml')]
+    public function testHintsAreNotRegisteredInTheAdminArea(): void
+    {
+        $plugins = Bootstrap::getObjectManager()->get(PluginListInterface::class);
+        foreach (self::PLUGINS as $code => [$type, $method]) {
+            $chain = $plugins->getNext($type, $method) ?? [];
+            $codes = [];
+            foreach ($chain as $listenerCodes) {
+                $codes = array_merge($codes, (array)$listenerCodes);
+            }
+
+            self::assertNotContains($code, $codes, $type . '::' . $method);
+        }
+
+        foreach (self::OBSERVERS as $event => $observer) {
+            self::assertArrayNotHasKey($observer, $this->getObservers($event), $event);
+        }
     }
 
     #[AppArea('adminhtml')]
@@ -88,6 +124,14 @@ class ConfigurationTest extends TestCase
 
         $defaults = $objectManager->get(Initial::class)->getData('default');
         self::assertSame('0', $defaults['dev']['html_hints']['enabled'] ?? null);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function getObservers(string $event): array
+    {
+        return Bootstrap::getObjectManager()->get(EventConfigInterface::class)->getObservers($event);
     }
 
     /**
