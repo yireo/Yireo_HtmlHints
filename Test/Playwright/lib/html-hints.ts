@@ -95,7 +95,7 @@ export async function getHintComments(page: Page): Promise<HintComment[]> {
                 }
 
                 const text = (node.nodeValue ?? '').trim();
-                if (!/^(BLOCK CLASS: |CONTAINER NAME: |END BLOCK |END CONTAINER NAME: )/.test(text)) {
+                if (!/^(BLOCK CLASS: |CONTAINER NAME: |END BLOCK( |$)|END CONTAINER NAME: )/.test(text)) {
                     continue;
                 }
 
