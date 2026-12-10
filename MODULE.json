@@ -23,8 +23,8 @@
         }
     ],
     "tests": {
-        "unit": 28,
-        "integration": 14,
+        "unit": 37,
+        "integration": 25,
         "functional": 0
     },
     "module_name": "Yireo_HtmlHints",
