@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 10 December 2026
+### Fixed
+- Hints were missing from output that starts with a single-letter, uppercase or custom element tag, and from containers or blocks whose output starts with a child's hint comment
+
 ## [1.1.0] - 25 November 2026
 ### Added
 - Admin setting (Stores > Configuration > Advanced > Developer > HTML Hints) to switch hints on; it is off by default and still only works in developer mode
